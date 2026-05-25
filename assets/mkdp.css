@@ -301,3 +301,46 @@ body {
   border-radius: 0 !important;
   cursor: grab;
 }
+
+/* ============================================================================
+ * 浮动“下载完整 HTML”按钮（由 markdown.lua 注入的脚本动态创建）
+ *   - 固定在视口右下角
+ *   - 点击后内联所有 CSS + 把 <img> 转 base64，输出单文件 HTML
+ * ========================================================================== */
+.mkdp-export-btn {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 1500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(30, 102, 245, 0.32);
+  transition: transform .12s ease, box-shadow .12s ease, background .12s ease;
+}
+.mkdp-export-btn:hover {
+  transform: translateY(-1px);
+  background: #4a82f7;
+  box-shadow: 0 8px 22px rgba(30, 102, 245, 0.42);
+}
+.mkdp-export-btn:disabled {
+  cursor: progress;
+  background: var(--muted);
+  box-shadow: none;
+  transform: none;
+}
+.mkdp-export-btn.is-done { background: var(--green); }
+.mkdp-export-btn.is-fail { background: var(--red); }
+
+/* 打印 / 导出后的 HTML 不显示按钮自身（导出脚本会移除，这里再加保险） */
+@media print {
+  .mkdp-export-btn { display: none !important; }
+}
