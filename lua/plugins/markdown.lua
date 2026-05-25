@@ -303,15 +303,19 @@ return {
         --     - 把所有 <link rel="stylesheet"> fetch 回来内联到 <style>
         --     - 把 .markdown-body 内 <img> 全部转成 base64 data URI
         --     - 跨源 / CORS 失败的图片自动 fallback 到 /_plantuml_proxy<pathname>
-        --     - 移除导出按钮 / viewer 弹层 DOM / 所有 <script>
+        --     - 内联 viewer.js（CDN 拉一份内嵌 <script>）+ 注入离线初始化片段，
+        --       让导出后的静态 HTML 仍可点击图片放大
+        --     - 移除导出按钮 / viewer 弹层 DOM / mkdp 自身的 SPA <script>
         --     - 用 Blob + a[download] 触发浏览器保存
-        local marker_e = "MKDP_EXPORT_HTML_PATCH_V2"
+        local marker_e = "MKDP_EXPORT_HTML_PATCH_V3"
         if vim.fn.filereadable(html) == 1 then
           local raw = table.concat(vim.fn.readfile(html, "b"), "\n")
-          -- 升级：剥离旧版本（V1）注入，避免两个按钮叠加
-          if raw:find("MKDP_EXPORT_HTML_PATCH ", 1, true)
+          -- 升级：剥离旧版本（V1 / V2）注入，避免按钮 / 逻辑叠加
+          if (raw:find("MKDP_EXPORT_HTML_PATCH ", 1, true)
+                or raw:find("MKDP_EXPORT_HTML_PATCH_V2", 1, true))
              and not raw:find(marker_e, 1, true) then
             raw = raw:gsub("<script>/%* MKDP_EXPORT_HTML_PATCH %*/.-</script>", "")
+            raw = raw:gsub("<script>/%* MKDP_EXPORT_HTML_PATCH_V2 %*/.-</script>", "")
             vim.fn.writefile(vim.split(raw, "\n", { plain = true }), html, "b")
           end
           if not raw:find(marker_e, 1, true) then
@@ -402,12 +406,44 @@ return {
               "        img.removeAttribute('srcset');",
               "      }).catch(function(){/* 单张失败不影响整体 */});",
               "    });",
-              "    Promise.all(cssJobs.concat(imgJobs)).then(function(){",
-              "      /* 3) 给导出文件一个像样的标题 */",
+              "    /* 3) 内联 viewer.js + 离线初始化脚本，让导出 HTML 仍能点图放大 */",
+              "    var VIEWER_JS_URL='https://cdn.jsdelivr.net/npm/viewerjs@1.11.7/dist/viewer.min.js';",
+              "    var viewerJob=fetchText(VIEWER_JS_URL).then(function(js){",
+              "      var s=doc.createElement('script');",
+              "      s.setAttribute('data-from','viewer.min.js');",
+              "      s.textContent=js;",
+              "      body.appendChild(s);",
+              "      var boot=doc.createElement('script');",
+              "      boot.setAttribute('data-from','mkdp-export-viewer-init');",
+              "      boot.textContent=[",
+              "        '(function(){',",
+              "        '  function boot(){',",
+              "        '    if(!window.Viewer) return;',",
+              "        '    var b=document.querySelector(\".markdown-body\");',",
+              "        '    if(!b||!b.querySelector(\"img\")) return;',",
+              "        '    new Viewer(b,{',",
+              "        '      toolbar:{zoomIn:1,zoomOut:1,oneToOne:1,reset:1,prev:1,next:1,',",
+              "        '              rotateLeft:1,rotateRight:1,flipHorizontal:1,flipVertical:1},',",
+              "        '      navbar:false,title:false,tooltip:true,movable:true,',",
+              "        '      zoomable:true,scalable:true,transition:false,',",
+              "        '      zoomRatio:0.2,minZoomRatio:0.05,maxZoomRatio:50,',",
+              "        '      keyboard:true,backdrop:true,',",
+              "        '      filter:function(img){return !img.closest(\".viewer-container\");}',",
+              "        '    });',",
+              "        '  }',",
+              "        '  if(document.readyState===\"loading\"){',",
+              "        '    document.addEventListener(\"DOMContentLoaded\",boot);',",
+              "        '  } else { boot(); }',",
+              "        '})();'",
+              "      ].join('\\n');",
+              "      body.appendChild(boot);",
+              "    }).catch(function(e){console.warn('[mkdp-export] viewer.js inline failed',e);});",
+              "    Promise.all(cssJobs.concat(imgJobs).concat([viewerJob])).then(function(){",
+              "      /* 4) 给导出文件一个像样的标题 */",
               "      var title=doc.querySelector('title');",
               "      if(!title){title=doc.createElement('title');head.insertBefore(title,head.firstChild);}",
               "      title.textContent=getTitle();",
-              "      /* 4) 序列化并触发下载 */",
+              "      /* 5) 序列化并触发下载 */",
               "      var html='<!DOCTYPE html>\\n'+doc.documentElement.outerHTML;",
               "      var blob=new Blob([html],{type:'text/html;charset=utf-8'});",
               "      var url=URL.createObjectURL(blob);",
