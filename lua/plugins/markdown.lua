@@ -17,6 +17,8 @@ return {
       vim.g.mkdp_echo_preview_url = 1
       -- 关闭文件时不自动关闭预览，方便切换文件继续看
       vim.g.mkdp_auto_close = 0
+      -- 打开 markdown buffer 时自动启动预览（无需手动 :MarkdownPreview）
+      vim.g.mkdp_auto_start = 1
       -- 实时预览：0 = 编辑即刷新；1 = 仅在保存/光标移动时刷新
       vim.g.mkdp_refresh_slow = 0
 
@@ -475,6 +477,100 @@ return {
             local patched = raw:gsub("</body>", snippet .. "</body>", 1)
             vim.fn.writefile(vim.split(patched, "\n", { plain = true }), html, "b")
             vim.notify("[mkdp] index.html patched: export-html injected", vim.log.levels.INFO)
+          end
+        end
+
+        -- (g) index.html: 注入“自动 TOC”脚本
+        --     mkdp 的 markdown-it-toc-done-right 需要文档里写 [[toc]] 才会生成
+        --     .table-of-contents 节点。这里改为前端自动生成：
+        --       1) 监听 .markdown-body 子树变化（与复制按钮、viewer 共用 debounce 思路）
+        --       2) 收集所有 h1~h6（markdown-it-anchor 已为标题生成 id）
+        --       3) 按层级构建嵌套 <ul>，节点类名 .table-of-contents
+        --          —— 与 mkdp_preview_options.toc.containerClass 及 mkdp.css 中的
+        --             侧边栏样式选择器保持一致，零样式改动接管
+        --       4) 文档中已有 .table-of-contents（用户写了 [[toc]]）则不覆盖
+        local marker_t = "MKDP_AUTO_TOC_PATCH"
+        if vim.fn.filereadable(html) == 1 then
+          local raw = table.concat(vim.fn.readfile(html, "b"), "\n")
+          if not raw:find(marker_t, 1, true) then
+            local snippet = table.concat({
+              "<script>/* " .. marker_t .. " */(function(){",
+              "  var timer=null, observer=null, building=false;",
+              "  function slugify(s){",
+              "    return (s||'').toLowerCase().trim()",
+              "      .replace(/[\\s]+/g,'-')",
+              "      .replace(/[^\\w\\u4e00-\\u9fa5\\-]/g,'');",
+              "  }",
+              "  function build(){",
+              "    if(building) return; building=true;",
+              "    try{",
+              "      var body=document.querySelector('.markdown-body');",
+              "      if(!body){return;}",
+              "      var heads=body.querySelectorAll('h1,h2,h3,h4,h5,h6');",
+              "      /* 移除旧的自动生成节点；用户手写的 [[toc]] 节点保留不动 */",
+              "      var old=body.querySelector('.table-of-contents.mkdp-auto-toc');",
+              "      if(old) old.remove();",
+              "      if(!heads.length) return;",
+              "      /* 已经有用户手写的 TOC，则跳过自动生成 */",
+              "      if(body.querySelector('.table-of-contents:not(.mkdp-auto-toc)')) return;",
+              "      var root=document.createElement('div');",
+              "      root.className='table-of-contents mkdp-auto-toc';",
+              "      var rootList=document.createElement('ul');",
+              "      root.appendChild(rootList);",
+              "      var stack=[{level:0,ul:rootList}];",
+              "      heads.forEach(function(h){",
+              "        if(!h.id){ h.id=slugify(h.textContent)||('h-'+Math.random().toString(36).slice(2,8)); }",
+              "        var lv=parseInt(h.tagName.substring(1),10);",
+              "        while(stack.length>1 && stack[stack.length-1].level>=lv){ stack.pop(); }",
+              "        var parent=stack[stack.length-1].ul;",
+              "        /* 若层级跳跃（例如 h2 直接到 h4），补一个空 li 持有子 ul */",
+              "        while(stack[stack.length-1].level<lv-1){",
+              "          var filler=document.createElement('li');",
+              "          var sub=document.createElement('ul');",
+              "          filler.appendChild(sub);",
+              "          parent.appendChild(filler);",
+              "          stack.push({level:stack[stack.length-1].level+1,ul:sub});",
+              "          parent=sub;",
+              "        }",
+              "        var li=document.createElement('li');",
+              "        var a=document.createElement('a');",
+              "        a.href='#'+h.id;",
+              "        a.textContent=(h.textContent||'').replace(/^\\s*¶\\s*/,'').trim();",
+              "        li.appendChild(a);",
+              "        parent.appendChild(li);",
+              "        var sub2=document.createElement('ul');",
+              "        li.appendChild(sub2);",
+              "        stack.push({level:lv,ul:sub2});",
+              "      });",
+              "      /* 清理空 <ul>：避免空层级残留 */",
+              "      root.querySelectorAll('ul').forEach(function(u){ if(!u.children.length) u.remove(); });",
+              "      body.insertBefore(root, body.firstChild);",
+              "    } finally { building=false; }",
+              "  }",
+              "  function schedule(){ clearTimeout(timer); timer=setTimeout(build,180); }",
+              "  function attach(){",
+              "    var body=document.querySelector('.markdown-body');",
+              "    if(!body){ return setTimeout(attach,200); }",
+              "    build();",
+              "    if(observer){observer.disconnect();}",
+              "    observer=new MutationObserver(function(muts){",
+              "      /* 忽略我们自己造成的变更 */",
+              "      for(var i=0;i<muts.length;i++){",
+              "        var t=muts[i].target;",
+              "        if(t && t.closest && t.closest('.mkdp-auto-toc')) return;",
+              "      }",
+              "      schedule();",
+              "    });",
+              "    observer.observe(body,{childList:true,subtree:true});",
+              "  }",
+              "  if(document.readyState==='loading'){",
+              "    document.addEventListener('DOMContentLoaded',attach);",
+              "  } else { attach(); }",
+              "})();</script>",
+            }, "\n")
+            local patched = raw:gsub("</body>", snippet .. "</body>", 1)
+            vim.fn.writefile(vim.split(patched, "\n", { plain = true }), html, "b")
+            vim.notify("[mkdp] index.html patched: auto-toc injected", vim.log.levels.INFO)
           end
         end
       end

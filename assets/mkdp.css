@@ -4,8 +4,10 @@
  *  - 代码高亮使用 highlight.js 的 atom-one-light 主题（外部 CDN @import）
  *  - 整体排版/引用/表格做了美化
  *
- *  注意：mkdp 使用 markdown-it-toc-done-right，需要在 md 文档里写 [[toc]]
- *        TOC 节点 (.table-of-contents) 才会出现。
+ *  注意：mkdp 默认使用 markdown-it-toc-done-right，需要文档里写 [[toc]] 才会
+ *        生成 .table-of-contents 节点。本配置在 markdown.lua 中注入了
+ *        MKDP_AUTO_TOC_PATCH 脚本，前端会根据 h1~h6 自动生成 TOC，
+ *        故无需 [[toc]] 标识。
  * ========================================================================== */
 
 /* ---------- 外部代码高亮主题（highlight.js / atom-one-light）---------- */
