@@ -196,6 +196,61 @@ body {
 }
 
 /* ============================================================================
+ * Frontmatter 展示（由 frontmatter.js 将 YAML 代码块转换为表格）
+ *   - 带标题头 "📋 Frontmatter"
+ *   - key 列固定宽度，value 列自动换行
+ * ========================================================================== */
+.mkdp-frontmatter {
+  margin: 0 auto 24px auto;
+  max-width: 1040px;
+  background: var(--bg-soft);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(76, 79, 105, 0.08);
+  overflow: hidden;
+}
+.mkdp-frontmatter-header {
+  padding: 10px 18px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent2);
+  background: var(--bg-mantle);
+  border-bottom: 1px solid var(--overlay);
+}
+.mkdp-frontmatter-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.mkdp-frontmatter-table th {
+  width: 160px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--bg-mantle);
+  border-right: 1px solid var(--overlay);
+  border-bottom: 1px solid var(--overlay);
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+  font-family: "JetBrainsMono Nerd Font", "Fira Code", monospace;
+}
+.mkdp-frontmatter-table td {
+  padding: 8px 16px;
+  font-size: 13px;
+  color: var(--text);
+  border-bottom: 1px solid var(--overlay);
+  vertical-align: top;
+  word-break: break-word;
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+.mkdp-frontmatter-table tr:last-child th,
+.mkdp-frontmatter-table tr:last-child td {
+  border-bottom: 0;
+}
+
+/* ============================================================================
  * 侧边栏 TOC（脱离正文容器，固定视口左侧）
  *   - 容器 fixed
  *   - 顶部标题用 sticky 内嵌，无需硬编码 padding
