@@ -8,7 +8,9 @@ function M.setup()
   -- ------- LiveServer 模式 -------
   vim.g.mkdp_open_to_the_world = 1
   vim.g.mkdp_open_ip = ""
-  vim.g.mkdp_port = "8765"
+  -- 端口留空，让插件自动分配（8080 + 随机后缀），避免多实例端口冲突
+  -- 每个 nvim 实例需要独立的 server（stdin/stdout RPC 1:1 绑定）
+  vim.g.mkdp_port = ""
   vim.g.mkdp_echo_preview_url = 1
   vim.g.mkdp_auto_close = 0
   -- 不自动启动，由 winbar.lua 中的 BufReadPost autocmd 统一管理：

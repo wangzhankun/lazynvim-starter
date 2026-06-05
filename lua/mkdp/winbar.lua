@@ -1,15 +1,13 @@
 -- lua/mkdp/winbar.lua
 -- winbar 长驻显示预览 URL、StopX 命令、高亮组
--- 多 nvim 实例共用同一 server（端口 8765）：首个实例启动 server，后续实例复用
+-- 每个 nvim 实例启动独立的 markdown-preview server（stdin/stdout RPC 1:1 绑定）
+-- 插件自动分配不同端口，避免多实例冲突
 
 local M = {}
 
---- 检查端口是否已被占用（即 server 是否已在运行）
----@return boolean
-local function port_in_use()
-  local out = vim.fn.system("ss -tlnp 2>/dev/null | grep -q ':8765 ' && echo yes || echo no")
-  return vim.trim(out) == "yes"
-end
+--- 防止同一 nvim 实例内重复调用 MarkdownPreview 导致 EADDRINUSE
+--- MarkdownPreview 异步启动 node server，在 server 绑定端口前 port_in_use() 仍返回 false
+local server_starting = false
 
 --- 获取本机对外 IP（优先取非 loopback 的 IPv4）
 ---@return string
@@ -24,37 +22,51 @@ local function get_host_ip()
   return "127.0.0.1"
 end
 
+--- 用本地浏览器打开预览 URL（远程 server 场景：复制到剪贴板 + echo 提示）
+local function open_preview_url()
+  local url = vim.g.mkdp_preview_url
+  if type(url) ~= "string" or url == "" then
+    vim.notify("[markdown-preview] no preview URL available", vim.log.levels.WARN)
+    return
+  end
+  -- 复制到系统剪贴板（+ 寄存器），方便本地浏览器粘贴
+  vim.fn.setreg("+", url)
+  vim.fn.setreg("*", url)
+  vim.notify("[markdown-preview] URL copied to clipboard: " .. url, vim.log.levels.INFO)
+end
+
+--- 生成 winbar 字符串
+---@param url string
+---@return string
+local function winbar_text(url)
+  return "%#MarkdownPreviewUrl# 󰖟  Markdown Preview: " .. url .. " %*"
+end
+
 --- 设置当前 buffer 的 winbar 显示预览 URL
 ---@param url string
 local function set_winbar(url)
   vim.g.mkdp_preview_url = url
+  local text = winbar_text(url)
   local bufnr = vim.api.nvim_get_current_buf()
   for _, win in ipairs(vim.fn.win_findbuf(bufnr)) do
-    vim.api.nvim_set_option_value(
-      "winbar",
-      "%#MarkdownPreviewUrl# 󰖟  Markdown Preview: " .. url .. " %*",
-      { win = win }
-    )
+    vim.api.nvim_set_option_value("winbar", text, { win = win })
   end
 end
 
 function M.setup()
   local group = vim.api.nvim_create_augroup("MkdpWinbar", { clear = true })
 
-  -- 打开 markdown 文件时：若 server 未运行则启动，否则复用已有 server
+  -- 打开 markdown 文件时启动预览
   vim.api.nvim_create_autocmd("BufReadPost", {
     group = group,
     pattern = { "*.md", "*.markdown", "*.mdx" },
     callback = function()
-      if port_in_use() then
-        -- server 已在运行，直接复用 URL
-        local host = get_host_ip()
-        local bufnr = vim.api.nvim_get_current_buf()
-        local url = "http://" .. host .. ":8765/page/" .. bufnr
-        set_winbar(url)
-        vim.notify("[markdown-preview] reusing existing server: " .. url, vim.log.levels.INFO)
+      if server_starting then
+        -- 本实例已拥有 server，再次调用 MarkdownPreview 切换到新 buffer
+        vim.cmd("MarkdownPreview")
       else
-        -- 首个实例，启动 server
+        -- 启动本实例的 server（插件自动分配端口，不会冲突）
+        server_starting = true
         vim.cmd("MarkdownPreview")
       end
     end,
@@ -67,7 +79,7 @@ function M.setup()
     callback = function()
       local url = vim.g.mkdp_preview_url
       if type(url) == "string" and url ~= "" then
-        vim.wo.winbar = "%#MarkdownPreviewUrl# 󰖟  Markdown Preview: " .. url .. " %*"
+        vim.wo.winbar = winbar_text(url)
       end
     end,
   })
@@ -78,7 +90,7 @@ function M.setup()
     pattern = "MarkdownPreviewStop",
     callback = function()
       vim.g.mkdp_preview_url = ""
-      for _, win in ipairs(vim.api.nvim_list_wins()) do
+      for _, win in ipairs(vim.api.nvim_get_current_win() and vim.api.nvim_list_wins() or {}) do
         local buf = vim.api.nvim_win_get_buf(win)
         local ft = vim.api.nvim_get_option_value("filetype", { buf = buf })
         if ft == "markdown" or ft == "markdown.mdx" then
@@ -96,8 +108,18 @@ function M.setup()
       vim.api.nvim_create_user_command("MarkdownPreviewStopX", function()
         vim.cmd("MarkdownPreviewStop")
         vim.api.nvim_exec_autocmds("User", { pattern = "MarkdownPreviewStop" })
-        vim.fn.system("pkill -f markdown-preview-linux")
+        vim.fn.jobstart("pkill -f '[m]arkdown-preview-linux'", { detach = true })
       end, {})
+    end,
+  })
+
+  -- 快捷键：<leader>mp 复制预览 URL 到剪贴板
+  vim.api.nvim_create_autocmd("VimEnter", {
+    group = group,
+    once = true,
+    callback = function()
+      vim.api.nvim_create_user_command("MarkdownPreviewOpen", open_preview_url, {})
+      vim.keymap.set("n", "<leader>mp", open_preview_url, { desc = "Copy markdown preview URL to clipboard" })
     end,
   })
 
