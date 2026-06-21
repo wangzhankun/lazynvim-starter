@@ -48,7 +48,8 @@ return {
           local_path = "~/Downloads/" .. target:sub(2)
         end
 
-        local cmd = string.format("rsync -avz %s@%s:%s %s", user, server_ip, target, local_path)
+        local local_dir = vim.fn.fnamemodify(local_path, ":h")
+        local cmd = string.format("mkdir -p %s && rsync -avz %s@%s:%s %s", local_dir, user, server_ip, target, local_path)
         vim.fn.setreg("+", cmd)
         vim.fn.setreg('"', cmd)
         vim.notify("Copied: " .. cmd, vim.log.levels.INFO)
